@@ -1,5 +1,7 @@
 var createError = require('http-errors');
 var express = require('express');
+// Patches Express so rejected promises from async handlers reach the error handler
+require('express-async-errors');
 var path = require('path');
 var cookieParser = require('cookie-parser');
 var logger = require('morgan');
@@ -9,7 +11,16 @@ const FileStore = require('session-file-store')(session);
 
 var app = express();
 
-app.use(session({ secret: 'keyboard cat',
+// Behind a proxy: take protocol/IP from X-Forwarded-* of the first hop
+app.set('trust proxy', 1);
+
+const sessionSecret = process.env.SESSION_SECRET
+  || (process.env.NODE_ENV === 'production' ? null : 'dev-only-session-secret');
+if (!sessionSecret) {
+  throw new Error('SESSION_SECRET environment variable is required in production');
+}
+
+app.use(session({ secret: sessionSecret,
     resave: false,
     saveUninitialized: false,
     store: new FileStore({path: './sessions'}),
@@ -25,7 +36,10 @@ app.use(logger('dev'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
-app.use('/', express.static(path.join(__dirname, 'pages')));
+// Only the home page asset folders are public; templates (.ejs) and archives in pages/ are not served
+['css', 'js', 'img', 'fonts'].forEach(dir => {
+  app.use(`/home/${dir}`, express.static(path.join(__dirname, 'pages/home', dir)));
+});
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(path.join(__dirname, 'files/uploads')));
 app.use('/posts', express.static(path.join(__dirname, 'files/posts')));
@@ -42,6 +56,11 @@ app.use(function(req, res, next) {
 
 // error handler
 app.use(function(err, req, res, next) {
+  // Response already started (e.g. SSE stream): let Express close the connection
+  if (res.headersSent) {
+    return next(err);
+  }
+  console.error(err);
   // set locals, only providing error in development
   res.locals.message = err.message;
   res.locals.error = req.app.get('env') === 'development' ? err : {};

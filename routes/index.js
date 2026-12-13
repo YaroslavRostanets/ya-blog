@@ -29,7 +29,7 @@ module.exports = function(app) {
   app.use('/blog', blog);
   app.use('/admin', [checkAuth, admin]);
   app.use('/contact', contact);
-  app.post('/upload', upload.single('image'), async function (req, res, next) {
+  app.post('/upload', checkAuth, upload.single('image'), async function (req, res, next) {
     try {
       const imgPath = path.join(__dirname, `../files/uploads/${req.file.filename}`);
       const config = {

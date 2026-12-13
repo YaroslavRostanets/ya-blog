@@ -84,14 +84,13 @@ Post.removeById = (transaction, postId) => {
   });
 };
 
-Post.viewIncrement = (id, viewCount) => {
-  return Post.update({
-    views: Number(viewCount + 1)
-  }, {
+// Atomic "views = views + 1", no read-modify-write race
+Post.viewIncrement = id => {
+  return Post.increment('views', {
     where: {
       id
     }
-  })
+  });
 };
 
 module.exports = Post;

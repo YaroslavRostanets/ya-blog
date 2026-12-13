@@ -166,7 +166,8 @@ class PostClass {
     const added = newCategories
       .filter(newCat => !oldCategories.some(oldCat => String(oldCat) === String(newCat)));
     if (added.length) {
-      const categories = this.categories.map(category => ({
+      // Insert only categories that are not linked yet (inserting all of them duplicated existing rows)
+      const categories = added.map(category => ({
         postId: this.postId,
         categoryDictionaryId: category
       }));

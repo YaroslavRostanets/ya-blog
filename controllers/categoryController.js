@@ -1,6 +1,7 @@
 const moment = require('moment');
 const CategoryDictionary = require('../models/categoryDictionary');
 const Joi = require("joi");
+const widgetCache = require('../modules/widgetCache');
 
 const getList = async (req, res) => {
   const perPage = 15;
@@ -125,6 +126,7 @@ const updateCategory = async (req, res) => {
         code: req.body.code
       });
     }
+    widgetCache.clear();
     res.redirect('/admin/category');
   }
 };
@@ -136,6 +138,7 @@ const deleteCategory = async (req, res) => {
       id: categoryId
     }
   });
+  widgetCache.clear();
   res.redirect('back');
 };
 
@@ -147,6 +150,7 @@ const setPublished = async (req, res) => {
       id: req.params.categoryId
     }
   });
+  widgetCache.clear();
   res.json({status: 'ok'});
 };
 

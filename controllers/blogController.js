@@ -8,20 +8,31 @@ const Joi = require("joi");
 const db = require('../config/database');
 const PostClass = require('../classes/Post');
 const File = require('../models/file');
+const widgetCache = require('../modules/widgetCache');
 
 const getList = async (req, res, next) => {
   const perPage = 4;
   const title = 'Blog';
   let page = 1;
   let category = null;
+  // "pageN" segment -> N, or null if the segment is not a valid page number (N must be an integer >= 1)
+  const parsePage = segment => {
+    const match = /^page(\d+)$/.exec(segment);
+    if (!match) return null;
+    const num = Number(match[1]);
+    return Number.isSafeInteger(num) && num >= 1 ? num : null;
+  };
   const params = Object.values(req.params).filter(i => i);
   if (params.length === 2) {
     category = params[0].toLowerCase();
-    page = Number(params[1].replace('page', ''));
+    page = parsePage(params[1]);
   } else if (params.length === 1) {
-    const isPage = params[0].match(/page\d/);
-    page = isPage ? Number(params[0].replace('page', '')) : 1;
+    const isPage = /^page\d+$/.test(params[0]);
+    page = isPage ? parsePage(params[0]) : 1;
     category = isPage ? null : params[0];
+  }
+  if (page === null) {
+    return next();
   }
   const categoryDict = await CategoryDictionary.findOne({
     attributes: ['id'],
@@ -41,8 +52,22 @@ const getList = async (req, res, next) => {
       categoryDictionaryId: categoryDict.id
     }}] : [];
 
+  const count = await Post.count({
+    where: {
+      published: true
+    },
+    include: categoryInclude
+  });
+  const pages = Math.ceil(count / perPage);
+
+  // Page beyond the last one (page 1 of an empty list is still rendered)
+  if (page > 1 && page > pages) {
+    return next();
+  }
+
   let list = await Post.findAll({
-    attributes: ['id', 'title', 'announcement', 'body', 'previewId', 'furl', 'views', 'createdAt'],
+    // Only what blogItem.ejs renders; no full post body in the list
+    attributes: ['id', 'title', 'announcement', 'previewId', 'furl', 'views'],
     order: [['id', 'DESC']],
     limit: perPage,
     offset: (page - 1) * perPage,
@@ -73,15 +98,8 @@ const getList = async (req, res, next) => {
   list = list.map(item => ({
     ...item,
     categories: categories.filter(category => category.postId === item.id),
-    previewSrc: previews.find(pr => String(pr.id) === String(item.previewId)).path
+    previewSrc: previews.find(pr => String(pr.id) === String(item.previewId))?.path ?? ''
   }));
-
-  const count = await Post.count({
-    where: {
-      published: true
-    },
-    include: categoryInclude
-  });
 
   console.log('COUNT: ', count);
 
@@ -95,7 +113,7 @@ const getList = async (req, res, next) => {
       current: page,
       perPage: perPage,
       count: count,
-      pages: Math.ceil(count / perPage),
+      pages: pages,
       baseUrl: `/blog` + (category ? `/${category}` : '')
     },
     meta: {
@@ -280,6 +298,7 @@ const updatePost = async (req, res) => {
     } else {
       await post.save();
     }
+    widgetCache.clear();
     res.redirect('/admin/post');
   }
 };
@@ -292,21 +311,27 @@ const setPublished = async (req, res) => {
       id: req.params.postId
     }
   });
+  widgetCache.clear();
   res.json({status: 'ok'});
 };
 
 const deletePost = async (req, res) => {
   const {postId} = req.params;
   await PostClass.removePost(postId);
+  widgetCache.clear();
   res.redirect('back');
 };
 
-const detail = async (req, res) => {
+const detail = async (req, res, next) => {
   const post = await Post.findOne({
     where: {
       furl: req.params.furl
     }
   });
+  // Unknown or unpublished post -> 404 handler
+  if (!post || !post.published) {
+    return next();
+  }
   const preview = await File.findOne({
     attributes: ['path'],
     where: {
@@ -327,12 +352,14 @@ const detail = async (req, res) => {
     }],
   });
 
-  await Post.viewIncrement(post.id, post.views);
+  await Post.viewIncrement(post.id);
+
+  const previewPath = preview?.path ?? '';
 
   res.render('blogList/detail', {
     title: post.title,
     body: post.body,
-    preview: preview.path,
+    preview: previewPath,
     views: post.views,
     popularPosts: req.popularPosts,
     categories: req.categories,
@@ -345,7 +372,7 @@ const detail = async (req, res) => {
       keywords: post.keywords,
       description: post.announcement,
       url: req.protocol + '://' + req.get('host') + '/blog/detail/' + post.furl,
-      image: req.protocol + '://' + req.get('host') + preview.path
+      image: req.protocol + '://' + req.get('host') + previewPath
     }
   });
 };

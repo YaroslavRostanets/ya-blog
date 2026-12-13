@@ -2,6 +2,7 @@ const moment = require('moment');
 const fetch = require('node-fetch');
 const Instagram = require('../models/instagram');
 const Variable = require('../models/variable');
+const widgetCache = require('../modules/widgetCache');
 
 const refreshToken = async (oldToken) => {
   try {
@@ -25,12 +26,12 @@ const getLastPublications = async (token) => {
 };
 
 module.exports = async function (req, res, next) {
-  req.instagram = await Instagram.findAll({
+  req.instagram = await widgetCache.remember('instagram', () => Instagram.findAll({
     attributes: ['media_url'],
     order: [['timestamp', 'DESC']],
     limit: 9,
     raw: true
-  });
+  }));
 
   next();
 }
